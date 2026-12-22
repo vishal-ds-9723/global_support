@@ -1,0 +1,121 @@
+================================================================================
+STEP-BY-STEP GUIDE: DEBUGGING UPLOAD & 413 ERRORS IN CHROME DEVTOOLS & LARAVEL
+================================================================================
+
+When a file upload fails in a web app, the browser does not directly say
+"edit php.ini", because php.ini lives on the server. Instead, you can trace the
+exact cause in under 1 minute using Chrome DevTools + server logs.
+
+--------------------------------------------------------------------------------
+STEP 1: Open Chrome DevTools Before Uploading
+--------------------------------------------------------------------------------
+1. Press F12 (or Ctrl + Shift + I) in Chrome/Edge.
+2. Open the "Network" tab.
+3. Click "Fetch/XHR" filter so you only see API calls.
+4. Check the "Keep log" checkbox at the top-left of the Network toolbar
+   (this stops DevTools from clearing errors if the page reloads).
+5. Trigger the file upload again.
+
+--------------------------------------------------------------------------------
+STEP 2: Check the HTTP Status Code
+--------------------------------------------------------------------------------
+Look at the red failed request row (for example: POST client-documents) and read
+its Status column:
+
+  - 413 (Content / Payload Too Large):
+      The request body exceeded a size limit on PHP, Nginx, Apache, or a proxy.
+  - 422 (Unprocessable Content):
+      Laravel validation rejected the file (e.g., max file size rule, wrong
+      MIME/extension, or missing field).
+  - 401 / 403:
+      Not logged in (401) or missing permission/role access (403).
+  - 500 / 502 / 504:
+      Server crash, timeout, or max_execution_time exceeded.
+
+--------------------------------------------------------------------------------
+STEP 3: Click the Failed Row -> Inspect "Preview" and "Response" Tabs
+--------------------------------------------------------------------------------
+Even if the Size column shows only "0.4 kB", click the failed request row and
+open the Preview / Response tab:
+
+  A) If you see Laravel JSON containing:
+       "PostTooLargeException" or "ValidatePostSize"
+     -> The request reached PHP/Laravel, and PHP's post_max_size /
+        upload_max_filesize in php.ini rejected it.
+
+  B) If you see Laravel JSON containing:
+       "errors": { "file": ["..."] }
+     -> Laravel controller validation ($request->validate(...)) rejected it.
+
+  C) If you see plain HTML (not JSON) saying:
+       "413 Request Entity Too Large" with "nginx" or "Apache"
+     -> The web server blocked the request BEFORE PHP even started.
+
+--------------------------------------------------------------------------------
+STEP 4: Inspect the "Headers" Tab
+--------------------------------------------------------------------------------
+Inside the same failed request, click "Headers":
+
+  1. Scroll to "Request Headers" -> check "Content-Length":
+       This shows exact bytes sent by the browser.
+       (Example: 104970000 bytes / 1048576 ≈ 100.11 MB)
+
+  2. Scroll to "Response Headers" -> check "Server", "X-Powered-By", "cf-ray":
+       - X-Powered-By: PHP/...   -> Response came from PHP.
+       - Server: Apache / nginx  -> Web server handled/blocked the request.
+       - cf-ray present          -> Passed through Cloudflare (100 MB free limit).
+
+--------------------------------------------------------------------------------
+STEP 5: Cross-Check Laravel Logs
+--------------------------------------------------------------------------------
+Open:
+  storage/logs/laravel.log
+
+  - If you see "Illuminate\Http\Exceptions\PostTooLargeException" at that time:
+      Confirmed PHP / php.ini size limit caused the 413.
+  - If NOTHING was written to laravel.log for that 413 request:
+      The request was blocked in front of PHP (Apache, Nginx, or proxy/CDN).
+
+--------------------------------------------------------------------------------
+STEP 6: Check Active php.ini Path & Upload Settings
+--------------------------------------------------------------------------------
+Run this command in your project terminal to see the exact php.ini file PHP
+is using and its current limits:
+
+  php -r "echo 'php_ini=' . php_ini_loaded_file() . PHP_EOL . 'upload_max_filesize=' . ini_get('upload_max_filesize') . PHP_EOL . 'post_max_size=' . ini_get('post_max_size') . PHP_EOL . 'max_execution_time=' . ini_get('max_execution_time') . PHP_EOL . 'memory_limit=' . ini_get('memory_limit') . PHP_EOL;"
+
+Note: Both upload_max_filesize AND post_max_size must be larger than the file
+you want to upload in a single POST request (post_max_size should always be
+equal to or slightly larger than upload_max_filesize).
+
+--------------------------------------------------------------------------------
+STEP 7: Quick Cheat Sheet - Where to Fix Each Limit
+--------------------------------------------------------------------------------
+1. PHP Limit (413 + PostTooLargeException):
+   - File: php.ini (path shown by php_ini_loaded_file())
+   - Settings:
+       upload_max_filesize = 256M
+       post_max_size = 260M
+   - Remember to restart Apache / php artisan serve after editing php.ini.
+
+2. Nginx Limit (413 HTML from nginx, nothing in laravel.log):
+   - Setting in server/location block:
+       client_max_body_size 256M;
+
+3. Apache Limit (413 HTML from Apache, nothing in laravel.log):
+   - Setting in httpd.conf / VirtualHost / .htaccess:
+       LimitRequestBody 268435456
+
+4. Laravel Validation (422 JSON):
+   - Check $request->validate(['file' => '...max:102400']) in the controller
+     (Laravel's max rule is in kilobytes: 10240 = 10 MB).
+
+5. Chunked Uploads (Used in This Project for 100 MB - 1 GB+ Files):
+   - Instead of raising php.ini for huge single-POST requests, this app splits
+     uploads into 5 MB chunks via:
+       POST /api/client-documents/uploads/init
+       POST /api/client-documents/uploads/{uploadId}/chunk
+       POST /api/client-documents/uploads/{uploadId}/finalize
+   - Every chunk stays well below PHP's 64M limit and supports automatic retry,
+     a manual Retry Upload button, and idempotency.
+================================================================================

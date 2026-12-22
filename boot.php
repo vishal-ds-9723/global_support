@@ -1,0 +1,1 @@
+<?php require __DIR__.'/vendor/autoload.php'; $app = require_once __DIR__.'/bootstrap/app.php'; $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class); $kernel->bootstrap(); foreach(\App\Models\Organization::all() as $org) { \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'organizations.org_'.$org->id.'.view', 'guard_name' => 'web']); } echo 'Done\n';
