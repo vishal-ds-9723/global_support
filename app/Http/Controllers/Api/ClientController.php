@@ -3,15 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\ClientAccountCreatedMail;
+use App\Mail\ClientPasswordChangedByAdminMail;
 use App\Models\Client;
 use App\Models\ClientDocument;
 use App\Models\ClientDocumentCategory;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class ClientController extends Controller
 {
@@ -36,11 +44,53 @@ class ClientController extends Controller
             ->latest()
             ->get();
 
+        $sizeMap = ClientDocument::query()
+            ->whereIn('client_id', $clients->pluck('id'))
+            ->get(['client_id', 'file_size'])
+            ->groupBy('client_id');
+
+        foreach ($clients as $client) {
+            $bytes = 0;
+            foreach ($sizeMap->get($client->id, collect()) as $doc) {
+                $bytes += $this->parseFormattedSize($doc->file_size);
+            }
+            $client->setAttribute('total_size', $bytes > 0 ? $this->formatBytesLabel($bytes) : null);
+        }
+
         return response()->json([
             'success' => true,
             'data' => $clients,
             'active_months' => ClientDocument::activeMonths(),
         ]);
+    }
+
+    private function parseFormattedSize(?string $label): int
+    {
+        if (! $label || ! preg_match('/^([\d.,]+)\s*(B|KB|MB|GB)$/i', trim($label), $m)) {
+            return 0;
+        }
+        $num = (float) str_replace(',', '', $m[1]);
+        return match (strtoupper($m[2])) {
+            'GB' => (int) round($num * 1073741824),
+            'MB' => (int) round($num * 1048576),
+            'KB' => (int) round($num * 1024),
+            default => (int) round($num),
+        };
+    }
+
+    private function formatBytesLabel(int $bytes): string
+    {
+        if ($bytes >= 1073741824) {
+            return number_format($bytes / 1073741824, 2).' GB';
+        }
+        if ($bytes >= 1048576) {
+            return number_format($bytes / 1048576, 1).' MB';
+        }
+        if ($bytes >= 1024) {
+            return number_format($bytes / 1024, 1).' KB';
+        }
+
+        return $bytes.' B';
     }
 
     public function show(Client $client)
@@ -105,21 +155,32 @@ class ClientController extends Controller
             'name' => 'required|string|max:255',
             'contact_person' => 'nullable|string|max:255',
             'email' => 'required|email|max:255|unique:users,email|unique:clients,email',
-            'password' => 'required|string|min:8',
+            'password' => 'nullable|string|min:8',
             'phone' => 'nullable|string|max:30',
             'address' => 'nullable|string|max:1000',
             'notes' => 'nullable|string|max:2000',
             'is_active' => 'nullable|boolean',
         ]);
 
-        $client = DB::transaction(function () use ($validated, $request) {
+        $plainPassword = ! empty($validated['password'])
+            ? $validated['password']
+            : Client::generateOnboardingPassword($validated['name']);
+
+        $client = DB::transaction(function () use ($validated, $request, $plainPassword) {
             $user = User::create([
                 'name' => $validated['contact_person'] ?: $validated['name'],
                 'email' => $validated['email'],
-                'password' => Hash::make($validated['password']),
+                'password' => Hash::make($plainPassword),
             ]);
 
-            $user->syncRoles(['Client']);
+            $clientRole = Role::firstOrCreate(['name' => 'Client', 'guard_name' => 'web']);
+            if ($clientRole->permissions()->count() === 0) {
+                foreach (['sidebar.client_documents', 'client_documents.view', 'client_documents.upload'] as $permName) {
+                    $clientRole->givePermissionTo(Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']));
+                }
+            }
+
+            $user->syncRoles([$clientRole]);
 
             return Client::create([
                 'user_id' => $user->id,
@@ -131,8 +192,42 @@ class ClientController extends Controller
                 'address' => $validated['address'] ?? null,
                 'notes' => $validated['notes'] ?? null,
                 'is_active' => $request->boolean('is_active', true),
+                'first_login_email_sent_at' => now(),
             ]);
         });
+
+        $plainToken = Str::random(64);
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => mb_strtolower($client->email)],
+            [
+                'token' => Hash::make($plainToken),
+                'created_at' => now(),
+            ]
+        );
+
+        $setupUrl = $request->getSchemeAndHttpHost()
+            .'/set-password?token='.urlencode($plainToken)
+            .'&email='.urlencode($client->email);
+        $clientId = $client->id;
+        dispatch(function () use ($clientId, $setupUrl) {
+            if (! Cache::add("client_created_mail_sent_{$clientId}", true, 3600)) {
+                return;
+            }
+            $freshClient = Client::find($clientId);
+            if (! $freshClient) {
+                return;
+            }
+            try {
+                Mail::to($freshClient->email)->send(new ClientAccountCreatedMail($freshClient, $setupUrl));
+            } catch (\Throwable $e) {
+                Cache::forget("client_created_mail_sent_{$clientId}");
+                Log::error('Failed to send client account created email', [
+                    'client_id' => $freshClient->id,
+                    'email' => $freshClient->email,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        })->afterResponse();
 
         return response()->json([
             'success' => true,
@@ -160,18 +255,20 @@ class ClientController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        DB::transaction(function () use ($client, $validated, $request) {
+        $passwordChanged = ! empty($validated['password']);
+
+        DB::transaction(function () use ($client, $validated, $request, $passwordChanged) {
             $user = $client->user;
             if ($user) {
                 $user->name = $validated['contact_person'] ?: $validated['name'];
                 $user->email = $validated['email'];
-                if (! empty($validated['password'])) {
+                if ($passwordChanged) {
                     $user->password = Hash::make($validated['password']);
                 }
                 $user->save();
             }
 
-            $client->update([
+            $updateData = [
                 'name' => $validated['name'],
                 'contact_person' => $validated['contact_person'] ?? null,
                 'email' => $validated['email'],
@@ -179,12 +276,73 @@ class ClientController extends Controller
                 'address' => $validated['address'] ?? null,
                 'notes' => $validated['notes'] ?? null,
                 'is_active' => $request->boolean('is_active', $client->is_active),
-            ]);
+            ];
+
+            if ($passwordChanged && is_null($client->first_login_email_sent_at)) {
+                $updateData['first_login_email_sent_at'] = now();
+            }
+
+            $client->update($updateData);
+
+            if (! $updateData['is_active'] && $client->user) {
+                $client->user->tokens()->delete();
+            }
         });
+
+        if ($passwordChanged) {
+            $adminUser = $request->user();
+            $changedByName = $adminUser?->name ?: ($adminUser?->email ?: 'Administrator');
+            $changedAtIst = now('Asia/Kolkata')->format('d M Y, h:i A');
+            $loginUrl = $this->resolvePortalLoginUrl($request);
+            $clientId = $client->id;
+
+            $changeNonce = Str::uuid()->toString();
+            dispatch(function () use ($clientId, $changedByName, $changedAtIst, $loginUrl, $changeNonce) {
+                if (! Cache::add("client_pw_changed_mail_{$changeNonce}", true, 3600)) {
+                    return;
+                }
+                $freshClient = Client::find($clientId);
+                if (! $freshClient) {
+                    return;
+                }
+                try {
+                    Mail::to($freshClient->email)->send(
+                        new ClientPasswordChangedByAdminMail($freshClient, $changedByName, $changedAtIst, $loginUrl)
+                    );
+                } catch (\Throwable $e) {
+                    Log::error('Failed to send client password changed email', [
+                        'client_id' => $freshClient->id,
+                        'email' => $freshClient->email,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            })->afterResponse();
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'Client updated successfully.',
+            'data' => $client->fresh(),
+        ]);
+    }
+
+    public function toggleStatus(Request $request, Client $client)
+    {
+        $nextState = $request->has('is_active')
+            ? $request->boolean('is_active')
+            : ! $client->is_active;
+
+        $client->update(['is_active' => $nextState]);
+
+        if (! $nextState && $client->user) {
+            $client->user->tokens()->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $nextState
+                ? "Client login enabled for {$client->name}."
+                : "Client login disabled for {$client->name}.",
             'data' => $client->fresh(),
         ]);
     }
@@ -216,5 +374,17 @@ class ClientController extends Controller
             'success' => true,
             'message' => 'Client and all stored documents deleted successfully.',
         ]);
+    }
+
+    private function resolvePortalLoginUrl(Request $request): string
+    {
+        $host = strtolower($request->getHost());
+        $appUrl = rtrim((string) config('app.url'), '/');
+
+        if (in_array($host, ['127.0.0.1', 'localhost'], true) && str_starts_with($appUrl, 'https://')) {
+            return $appUrl.'/login';
+        }
+
+        return $request->getSchemeAndHttpHost().'/login';
     }
 }

@@ -110,10 +110,10 @@ const UIHeader = () => {
                             </span>
                         </Link>
                         <nav className="nav" aria-label="Primary navigation">
+                            <a href="/#law-codes" className="is-active" onClick={(e) => { e.preventDefault(); handleNavClick('law-codes'); }}>Law Codes</a>
                             <a href="/#about" onClick={(e) => { e.preventDefault(); handleNavClick('about'); }}>About</a>
                             <a href="/#services" onClick={(e) => { e.preventDefault(); handleNavClick('services'); }}>Services</a>
                             <a href="/#monthly" onClick={(e) => { e.preventDefault(); handleNavClick('monthly'); }}>Monthly Compliance</a>
-                            <a href="/#law-codes" onClick={(e) => { e.preventDefault(); handleNavClick('law-codes'); }}>Law Codes</a>
                             <a href="/#contact" onClick={(e) => { e.preventDefault(); handleNavClick('contact'); }}>Contact</a>
                         </nav>
                         <div className="site-header__actions">
@@ -154,10 +154,10 @@ const UIHeader = () => {
                     </div>
 
                     <nav className="mobile-nav__inner" aria-label="Mobile navigation">
+                        <a href="/#law-codes" className="is-active" onClick={(e) => { e.preventDefault(); handleNavClick('law-codes'); }}>Law Codes</a>
                         <a href="/#about" onClick={(e) => { e.preventDefault(); handleNavClick('about'); }}>About</a>
                         <a href="/#services" onClick={(e) => { e.preventDefault(); handleNavClick('services'); }}>Services</a>
                         <a href="/#monthly" onClick={(e) => { e.preventDefault(); handleNavClick('monthly'); }}>Monthly Compliance</a>
-                        <a href="/#law-codes" onClick={(e) => { e.preventDefault(); handleNavClick('law-codes'); }}>Law Codes</a>
                         <a href="/#contact" onClick={(e) => { e.preventDefault(); handleNavClick('contact'); }}>Contact</a>
                     </nav>
 

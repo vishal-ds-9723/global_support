@@ -406,18 +406,17 @@ const Home = () => {
                             <p>Labour Law & Statutory Compliance</p>
                         </div>
                         <div className="service-table" role="list">
-                            {SERVICES.map(({ title, description, Icon, accent }, index) => (
+                            {SERVICES.map(({ title, description, Icon }, index) => (
                                 <article
                                     key={title}
                                     className="service-row"
                                     role="listitem"
                                     style={{
-                                        '--service-accent': accent,
                                         '--service-delay': `${index * 60}ms`,
                                     }}
                                 >
                                     <span className="service-icon" aria-hidden="true">
-                                        <Icon size={28} strokeWidth={1.9} />
+                                        <Icon size={36} strokeWidth={1.8} />
                                     </span>
                                     <h3>{title}</h3>
                                     <p>{description}</p>
@@ -448,17 +447,13 @@ const Home = () => {
                             <div className="monthly-documents" aria-label="Monthly compliance checklist">
                                 <h3>Typical monthly documents handled</h3>
                                 <ul className="document-grid">
-                                    {MONTHLY_DOCUMENTS.map(({ tag, title, Icon, accent }, index) => (
+                                    {MONTHLY_DOCUMENTS.map(({ tag, title }, index) => (
                                         <li
                                             key={tag}
                                             style={{
-                                                '--doc-accent': accent,
                                                 '--doc-delay': `${index * 55}ms`,
                                             }}
                                         >
-                                            <span className="doc-card__icon" aria-hidden="true">
-                                                <Icon size={21} strokeWidth={1.9} />
-                                            </span>
                                             <span className="doc-card__tag">{tag}</span>
                                             <p className="doc-card__title">{title}</p>
                                         </li>
@@ -477,17 +472,16 @@ const Home = () => {
                             <p>Government Notifications & Compliance Updates</p>
                         </div>
                         <div className="legal-cards">
-                            {LEGAL_UPDATES.map(({ title, description, Icon, accent }, index) => (
+                            {LEGAL_UPDATES.map(({ title, description, Icon }, index) => (
                                 <article
                                     key={title}
                                     className="legal-card"
                                     style={{
-                                        '--legal-accent': accent,
                                         '--legal-delay': `${index * 65}ms`,
                                     }}
                                 >
                                     <span className="legal-icon" aria-hidden="true">
-                                        <Icon size={26} strokeWidth={1.9} />
+                                        <Icon size={32} strokeWidth={1.8} />
                                     </span>
                                     <h3>{title}</h3>
                                     <p>{description}</p>
@@ -511,18 +505,14 @@ const Home = () => {
                             />
                         </figure>
                         <div className="industry-list">
-                            {INDUSTRIES_SERVED.map(({ num, title, Icon, accent }, index) => (
+                            {INDUSTRIES_SERVED.map(({ num, title }, index) => (
                                 <article
                                     key={num}
                                     className="industry-card"
                                     style={{
-                                        '--industry-accent': accent,
                                         '--industry-delay': `${index * 60}ms`,
                                     }}
                                 >
-                                    <span className="industry-card__icon" aria-hidden="true">
-                                        <Icon size={24} strokeWidth={1.9} />
-                                    </span>
                                     <span className="industry-card__num">{num}</span>
                                     <h3>{title}</h3>
                                 </article>

@@ -235,6 +235,15 @@ body {
   box-shadow: 0 0 0 1px var(--navy-blue);
 }
 
+.admin-login-card .form-control {
+  color: #000000;
+  background-color: #ffffff;
+}
+.admin-login-card .form-control::placeholder {
+  color: #9ca3af;
+  opacity: 1;
+}
+
 .form-control.is-invalid {
   border-color: var(--error-color);
 }
@@ -686,6 +695,37 @@ body {
   border-right: none;
 }
 
+.client-folder-card {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.client-folder-card:active {
+  transform: scale(0.99);
+}
+.client-folder-front {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.client-folder-sheet-1,
+.client-folder-sheet-2,
+.client-folder-sheet-3 {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.client-folder-card:hover .client-folder-front {
+  transform: skewX(-12deg) scaleY(0.84);
+}
+.client-folder-card:hover .client-folder-sheet-1 {
+  transform: translateY(-5px);
+}
+.client-folder-card:hover .client-folder-sheet-2 {
+  transform: translateY(-4px) rotate(-3deg);
+}
+.client-folder-card:hover .client-folder-sheet-3 {
+  transform: translateY(-3px) rotate(3deg);
+}
+
 .admin-navbar {
   height: 64px;
   background-color: #ffffff;
@@ -1012,4 +1052,44 @@ body {
   /* Mobile par fields ek column me hote hain, khali placeholder div ki jagah na bache */
   .registration-page .form-row .empty-div { display: none; }
   .registration-page .form-actions .btn-submit { min-height: 48px; }
+}
+
+/* Client create/update animated tick success dialog */
+@keyframes gsDialogPop {
+  0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes gsTickCirclePop {
+  0% { opacity: 0; transform: scale(0.45); }
+  65% { opacity: 1; transform: scale(1.1); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes gsTickDraw {
+  0% { stroke-dashoffset: 32; }
+  100% { stroke-dashoffset: 0; }
+}
+
+.gs-dialog-pop {
+  animation: gsDialogPop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gs-tick-circle {
+  animation: gsTickCirclePop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gs-tick-path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: gsTickDraw 340ms 160ms cubic-bezier(0.65, 0, 0.45, 1) forwards;
+}
+
+@keyframes gsSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.gs-spin {
+  animation: gsSpin 750ms linear infinite;
 }

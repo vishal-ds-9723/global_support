@@ -14,6 +14,8 @@ import OccupationalSafetyHealth from './pages/OccupationalSafetyHealth';
 // App Pages
 import ParticipantRegistration from './pages/ParticipantRegistration';
 import Login from './pages/Login';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
 import CompaniesPage from './pages/Companies';
 import IndividualsPage from './pages/Individuals';
@@ -34,13 +36,13 @@ import Settings from './pages/Settings';
 import ManageCategories from './pages/ManageCategories';
 
 import AdminLayout from './components/AdminLayout';
-import { getTenant, can } from './auth';
+import { getTenant, getAuthUser, can } from './auth';
 
-const ProtectedRoute = ({ children, requiredPermission }) => {
+const ProtectedRoute = ({ children, requiredPermission, loginPath = '/admin/login' }) => {
     const token = localStorage.getItem('admin_token');
     
     if (!token) {
-        return <Navigate to="/login" replace />;
+        return <Navigate to={loginPath} replace />;
     }
     
     if (requiredPermission && !can(requiredPermission)) {
@@ -110,7 +112,12 @@ const App = () => {
                 <Route path="/qr" element={<ParticipantRegistration />} />
                 <Route path="/register" element={<ParticipantRegistration />} />
                 <Route path="/thank-you" element={<ThankYou />} />
-                <Route path="/login" element={<Login />} />
+                <Route path="/login" element={<Login mode="client" />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/set-password" element={<ResetPassword mode="setup" />} />
+                <Route path="/reset-password" element={<ResetPassword mode="reset" />} />
+                <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
+                <Route path="/admin/login" element={<Login mode="admin" />} />
                 
                 {/* Protected Routes */}
                 <Route path="/dashboard" element={
@@ -136,7 +143,7 @@ const App = () => {
                     <ProtectedRoute requiredPermission="clients.view"><ClientFolder /></ProtectedRoute>
                 } />
                 <Route path="/client-documents" element={
-                    <ProtectedRoute requiredPermission="client_documents.view"><ClientDocuments /></ProtectedRoute>
+                    <ProtectedRoute requiredPermission="client_documents.view" loginPath="/login"><ClientDocuments /></ProtectedRoute>
                 } />
                 <Route path="/form-data/companies" element={<ProtectedRoute requiredPermission="companies.view"><CompaniesPage /></ProtectedRoute>} />
                 <Route path="/form-data/individuals" element={<ProtectedRoute requiredPermission="participants.view"><IndividualsPage /></ProtectedRoute>} />

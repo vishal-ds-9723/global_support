@@ -19,13 +19,37 @@ class Client extends Model
         'address',
         'notes',
         'is_active',
+        'first_login_email_sent_at',
+        'first_logged_in_at',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'first_login_email_sent_at' => 'datetime',
+            'first_logged_in_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Generate a random onboarding password formatted as {companyname}.{year}.{6_alphanumeric}.
+     */
+    public static function generateOnboardingPassword(string $companyName): string
+    {
+        $normalized = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $companyName));
+        if ($normalized === '') {
+            $normalized = 'client';
+        }
+        $normalized = substr($normalized, 0, 24);
+        $year = now('Asia/Kolkata')->format('Y');
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $random = '';
+        for ($i = 0; $i < 6; $i++) {
+            $random .= $chars[random_int(0, strlen($chars) - 1)];
+        }
+
+        return "{$normalized}.{$year}.{$random}";
     }
 
     public function user(): BelongsTo

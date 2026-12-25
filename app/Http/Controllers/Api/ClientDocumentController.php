@@ -97,7 +97,7 @@ class ClientDocumentController extends Controller
 
         $rules = [
             'month' => ['required', 'string', Rule::in($activeKeys)],
-            'title' => 'required|string|max:255',
+            'title' => 'nullable|string|max:255',
             'category' => ['required', 'string', 'max:80', Rule::in($activeCategories)],
             'notes' => 'nullable|string|max:2000',
             'file' => 'required|file|mimes:pdf,doc,docx,xls,xlsx',
@@ -129,6 +129,11 @@ class ClientDocumentController extends Controller
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
+        $resolvedTitle = trim((string) ($validated['title'] ?? ''));
+        if ($resolvedTitle === '') {
+            $baseName = trim(str_replace(['_', '-'], ' ', (string) pathinfo($originalName, PATHINFO_FILENAME)));
+            $resolvedTitle = $baseName !== '' ? $baseName : $originalName;
+        }
         $extension = strtolower($file->getClientOriginalExtension());
         $sizeInBytes = $file->getSize();
         $mimeType = $file->getMimeType();
@@ -152,7 +157,7 @@ class ClientDocumentController extends Controller
             'month' => $monthMeta['month'],
             'month_label' => $monthMeta['label'],
             'folder_path' => $folderPath,
-            'title' => $validated['title'],
+            'title' => $resolvedTitle,
             'category' => $validated['category'],
             'notes' => $validated['notes'] ?? null,
             'file_path' => $storedPath,

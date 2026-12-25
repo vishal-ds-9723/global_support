@@ -566,4 +566,46 @@ class ClientDocumentTest extends TestCase
             ->deleteJson('/api/client-document-categories/'.$unused->json('data.id'))
             ->assertOk();
     }
+
+    public function test_document_title_is_optional_and_defaults_to_filename(): void
+    {
+        Storage::fake('local');
+
+        $clientUser = User::factory()->create(['email' => 'notitle@example.com']);
+        $clientUser->assignRole('Client');
+        Client::create([
+            'user_id' => $clientUser->id,
+            'name' => 'NoTitle Corp',
+            'folder_slug' => 'NoTitle Corp',
+            'email' => 'notitle@example.com',
+            'is_active' => true,
+        ]);
+
+        $activeKeys = ClientDocument::activeMonthKeys();
+        $currentKey = end($activeKeys);
+
+        $file = UploadedFile::fake()->create('monthly_salary_register.pdf', 100, 'application/pdf');
+        $res = $this->actingAs($clientUser, 'sanctum')->post('/api/client-documents', [
+            'month' => $currentKey,
+            'category' => 'PF / ESIC',
+            'file' => $file,
+        ])->assertCreated();
+
+        $this->assertSame('monthly salary register', $res->json('data.title'));
+
+        // Also optional for chunked upload init
+        $init = $this->actingAs($clientUser, 'sanctum')->postJson('/api/client-documents/uploads/init', [
+            'month' => $currentKey,
+            'category' => 'PF / ESIC',
+            'file_name' => 'epf_challan-dec.pdf',
+            'file_size' => 1500,
+            'chunk_size' => 2048,
+            'total_chunks' => 1,
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('client_upload_sessions', [
+            'upload_id' => $init->json('data.upload_id'),
+            'title' => 'epf challan dec',
+        ]);
+    }
 }

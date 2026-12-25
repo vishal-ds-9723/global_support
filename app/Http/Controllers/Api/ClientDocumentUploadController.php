@@ -31,7 +31,7 @@ class ClientDocumentUploadController extends Controller
 
         $rules = [
             'month' => ['required', 'string', Rule::in($activeKeys)],
-            'title' => 'required|string|max:255',
+            'title' => 'nullable|string|max:255',
             'category' => ['required', 'string', 'max:80', Rule::in($activeCategories)],
             'notes' => 'nullable|string|max:2000',
             'file_name' => 'required|string|max:255',
@@ -48,6 +48,12 @@ class ClientDocumentUploadController extends Controller
         $validated = $request->validate($rules, [
             'month.in' => 'Documents can only be uploaded for the previous or current month (from November 2026 onward).',
         ]);
+
+        $resolvedTitle = trim((string) ($validated['title'] ?? ''));
+        if ($resolvedTitle === '') {
+            $baseName = trim(str_replace(['_', '-'], ' ', (string) pathinfo($validated['file_name'], PATHINFO_FILENAME)));
+            $resolvedTitle = $baseName !== '' ? $baseName : $validated['file_name'];
+        }
 
         $extension = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
         if (! in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
@@ -108,7 +114,7 @@ class ClientDocumentUploadController extends Controller
                 ) {
                     $existing->update([
                         'month' => $validated['month'],
-                        'title' => $validated['title'],
+                        'title' => $resolvedTitle,
                         'category' => $validated['category'],
                         'notes' => $validated['notes'] ?? null,
                         'expires_at' => now()->addHours(24),
@@ -133,7 +139,7 @@ class ClientDocumentUploadController extends Controller
             'client_id' => $client->id,
             'uploaded_by' => $user->id,
             'month' => $validated['month'],
-            'title' => $validated['title'],
+            'title' => $resolvedTitle,
             'category' => $validated['category'],
             'notes' => $validated['notes'] ?? null,
             'file_name' => $validated['file_name'],

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { LayoutDashboard, Users, FileText, Menu, LogOut, UserRound, UserCog, Building2, FolderKanban, FolderUp, Settings as SettingsIcon, X } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Menu, LogOut, UserRound, UserCog, Building2, FolderKanban, FolderUp, Settings as SettingsIcon, KeyRound, ChevronDown, Mail, Shield, X } from 'lucide-react';
 import { getAuthUser, setAuthUser, clearAuth, can, getTenant } from '../auth';
+import { labelStyle, inputStyle, primaryBtn, secondaryBtn, errorMessage, Modal } from './ui';
 
 const AdminLayout = ({ children }) => {
     const tenant = getTenant();
@@ -11,6 +12,52 @@ const AdminLayout = ({ children }) => {
     const [notifications, setNotifications] = useState([]);
     const [lastCount, setLastCount] = useState(null);
     const [authUser, setAuthUserState] = useState(getAuthUser());
+    const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+    const [profileModalOpen, setProfileModalOpen] = useState(false);
+    const [pwModalOpen, setPwModalOpen] = useState(false);
+    const [pwForm, setPwForm] = useState({ current_password: '', password: '', password_confirmation: '' });
+    const [pwSaving, setPwSaving] = useState(false);
+    const [pwError, setPwError] = useState(null);
+    const [pwSuccess, setPwSuccess] = useState('');
+    const profileMenuRef = useRef(null);
+
+    useEffect(() => {
+        if (!profileMenuOpen) return undefined;
+        const onClickOutside = (e) => {
+            if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+                setProfileMenuOpen(false);
+            }
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') setProfileMenuOpen(false);
+        };
+        document.addEventListener('mousedown', onClickOutside);
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onClickOutside);
+            window.removeEventListener('keydown', onKey);
+        };
+    }, [profileMenuOpen]);
+
+    const handleChangePassword = async (e) => {
+        e.preventDefault();
+        setPwSaving(true);
+        setPwError(null);
+        setPwSuccess('');
+        try {
+            await axios.post('/api/change-password', pwForm);
+            setPwSuccess('Password changed successfully.');
+            setPwForm({ current_password: '', password: '', password_confirmation: '' });
+            setTimeout(() => {
+                setPwModalOpen(false);
+                setPwSuccess('');
+            }, 1200);
+        } catch (err) {
+            setPwError(errorMessage(err, 'Failed to change password.'));
+        } finally {
+            setPwSaving(false);
+        }
+    };
 
     // Roles/permissions server se refresh karo (admin ne change kiye ho to)
     useEffect(() => {
@@ -21,20 +68,22 @@ const AdminLayout = ({ children }) => {
             })
             .catch(err => {
                 if (err.response?.status === 401) {
+                    const wasClient = Boolean(getAuthUser()?.is_client);
                     clearAuth();
-                    navigate('/login');
+                    navigate(tenant || wasClient ? '/login' : '/admin/login');
                 }
             });
     }, []);
 
     const handleLogout = async () => {
+        const wasClient = Boolean(authUser?.is_client);
         try {
             await axios.post('/api/logout');
         } catch (error) {
             console.error("Logout error", error);
         } finally {
             clearAuth();
-            navigate('/login');
+            navigate(tenant || wasClient ? '/login' : '/admin/login');
         }
     };
 
@@ -107,9 +156,11 @@ const AdminLayout = ({ children }) => {
                             />
                         </div>
                         <div className="sidebar-brand__text">
-                            <span className="sidebar-brand__name">{tenant ? tenant.name : 'Global Support'}</span>
+                            <span className="sidebar-brand__name">
+                                {tenant ? tenant.name : <>Global Support<sup style={{ fontSize: '0.62em', marginLeft: '1px' }}>TM</sup></>}
+                            </span>
                             <span className="sidebar-brand__sub">
-                                {tenant ? 'Organization Admin' : (authUser?.is_client ? 'Client Portal' : 'Admin Console')}
+                                {tenant ? 'Organization Admin' : 'We Think Globally...'}
                             </span>
                         </div>
                     </div>
@@ -209,16 +260,115 @@ const AdminLayout = ({ children }) => {
                     </div>
 
                     <div className="admin-navbar__right">
-                        <div className="admin-user-chip">
-                            <span className="admin-user-chip__avatar" aria-hidden="true">
-                                <UserRound size={16} />
-                            </span>
-                            <div className="admin-user-chip__meta">
-                                <span className="admin-user-chip__name">{authUser?.name || 'Admin User'}</span>
-                                {authUser?.roles?.[0] && (
-                                    <span className="admin-user-chip__role">{authUser.roles[0]}</span>
-                                )}
-                            </div>
+                        <div ref={profileMenuRef} style={{ position: 'relative' }}>
+                            <button
+                                type="button"
+                                onClick={() => setProfileMenuOpen((prev) => !prev)}
+                                className="admin-user-chip"
+                                aria-expanded={profileMenuOpen}
+                                aria-haspopup="menu"
+                                title="Profile"
+                                style={{ cursor: 'pointer', border: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left' }}
+                            >
+                                <span className="admin-user-chip__avatar" aria-hidden="true">
+                                    <UserRound size={16} />
+                                </span>
+                                <div className="admin-user-chip__meta">
+                                    <span className="admin-user-chip__name">{authUser?.name || 'Admin User'}</span>
+                                    {authUser?.roles?.[0] && (
+                                        <span className="admin-user-chip__role">{authUser.roles[0]}</span>
+                                    )}
+                                </div>
+                                <ChevronDown size={14} style={{ color: '#64748b', marginLeft: '2px' }} />
+                            </button>
+
+                            {profileMenuOpen && (
+                                <div
+                                    role="menu"
+                                    style={{
+                                        position: 'absolute',
+                                        right: 0,
+                                        top: 'calc(100% + 8px)',
+                                        width: '230px',
+                                        backgroundColor: '#ffffff',
+                                        border: '1px solid #e2e8f0',
+                                        borderRadius: '10px',
+                                        boxShadow: '0 14px 32px rgba(15, 23, 42, 0.14)',
+                                        padding: '0.45rem',
+                                        zIndex: 1200,
+                                    }}
+                                >
+                                    <div style={{ padding: '0.5rem 0.65rem 0.6rem', borderBottom: '1px solid #f1f5f9', marginBottom: '0.35rem' }}>
+                                        <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {authUser?.name || 'Admin User'}
+                                        </div>
+                                        <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '1px' }}>
+                                            {authUser?.email || ''}
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            setProfileMenuOpen(false);
+                                            setProfileModalOpen(true);
+                                        }}
+                                        style={{
+                                            width: '100%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '0.55rem',
+                                            padding: '0.5rem 0.65rem',
+                                            borderRadius: '6px',
+                                            border: 'none',
+                                            backgroundColor: 'transparent',
+                                            color: '#334155',
+                                            fontSize: '0.82rem',
+                                            fontWeight: 500,
+                                            cursor: 'pointer',
+                                            textAlign: 'left',
+                                        }}
+                                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                                    >
+                                        <UserRound size={14} style={{ color: '#475569' }} />
+                                        <span>My Profile</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            setProfileMenuOpen(false);
+                                            setPwError(null);
+                                            setPwSuccess('');
+                                            setPwForm({ current_password: '', password: '', password_confirmation: '' });
+                                            setPwModalOpen(true);
+                                        }}
+                                        style={{
+                                            width: '100%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '0.55rem',
+                                            padding: '0.5rem 0.65rem',
+                                            borderRadius: '6px',
+                                            border: 'none',
+                                            backgroundColor: 'transparent',
+                                            color: '#334155',
+                                            fontSize: '0.82rem',
+                                            fontWeight: 500,
+                                            cursor: 'pointer',
+                                            textAlign: 'left',
+                                        }}
+                                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                                    >
+                                        <KeyRound size={14} style={{ color: '#475569' }} />
+                                        <span>Change Password</span>
+                                    </button>
+                                </div>
+                            )}
                         </div>
                         <button
                             type="button"
@@ -251,6 +401,123 @@ const AdminLayout = ({ children }) => {
                     </div>
                 ))}
             </div>
+
+            {profileModalOpen && (
+                <Modal title="My Profile" onClose={() => setProfileModalOpen(false)} width="440px">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', paddingBottom: '0.9rem', borderBottom: '1px solid #f1f5f9' }}>
+                            <div style={{ width: '48px', height: '48px', borderRadius: '10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                <UserRound size={22} />
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '1.05rem', fontWeight: 600, color: '#0f172a' }}>{authUser?.name || 'User'}</div>
+                                <div style={{ fontSize: '0.82rem', color: '#64748b' }}>{authUser?.roles?.[0] || 'Administrator'}</div>
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', fontSize: '0.86rem', color: '#334155' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                <Mail size={15} style={{ color: '#94a3b8' }} />
+                                <span><strong>Email:</strong> {authUser?.email || '-'}</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                <Shield size={15} style={{ color: '#94a3b8' }} />
+                                <span><strong>Role:</strong> {authUser?.roles?.join(', ') || '-'}</span>
+                            </div>
+                            {authUser?.client?.name && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    <Building2 size={15} style={{ color: '#94a3b8' }} />
+                                    <span><strong>Company:</strong> {authUser.client.name}</span>
+                                </div>
+                            )}
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.65rem', borderTop: '1px solid #f1f5f9' }}>
+                            <button
+                                type="button"
+                                style={secondaryBtn}
+                                onClick={() => setProfileModalOpen(false)}
+                            >
+                                Close
+                            </button>
+                            <button
+                                type="button"
+                                style={primaryBtn}
+                                onClick={() => {
+                                    setProfileModalOpen(false);
+                                    setPwError(null);
+                                    setPwSuccess('');
+                                    setPwForm({ current_password: '', password: '', password_confirmation: '' });
+                                    setPwModalOpen(true);
+                                }}
+                            >
+                                <KeyRound size={14} />
+                                <span>Change Password</span>
+                            </button>
+                        </div>
+                    </div>
+                </Modal>
+            )}
+
+            {pwModalOpen && (
+                <Modal title="Change Password" onClose={() => !pwSaving && setPwModalOpen(false)} width="440px">
+                    <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+                        {pwError && (
+                            <div style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.83rem' }}>
+                                {pwError}
+                            </div>
+                        )}
+                        {pwSuccess && (
+                            <div style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: '0.83rem', fontWeight: 500 }}>
+                                {pwSuccess}
+                            </div>
+                        )}
+                        <div>
+                            <label style={labelStyle}>Current Password *</label>
+                            <input
+                                type="password"
+                                style={inputStyle}
+                                required
+                                disabled={pwSaving}
+                                value={pwForm.current_password}
+                                onChange={(e) => setPwForm({ ...pwForm, current_password: e.target.value })}
+                            />
+                        </div>
+                        <div>
+                            <label style={labelStyle}>New Password (min 8 chars) *</label>
+                            <input
+                                type="password"
+                                style={inputStyle}
+                                minLength={8}
+                                required
+                                disabled={pwSaving}
+                                value={pwForm.password}
+                                onChange={(e) => setPwForm({ ...pwForm, password: e.target.value })}
+                            />
+                        </div>
+                        <div>
+                            <label style={labelStyle}>Confirm New Password *</label>
+                            <input
+                                type="password"
+                                style={inputStyle}
+                                minLength={8}
+                                required
+                                disabled={pwSaving}
+                                value={pwForm.password_confirmation}
+                                onChange={(e) => setPwForm({ ...pwForm, password_confirmation: e.target.value })}
+                            />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.35rem' }}>
+                            <button type="button" style={secondaryBtn} disabled={pwSaving} onClick={() => setPwModalOpen(false)}>
+                                Cancel
+                            </button>
+                            <button type="submit" style={primaryBtn} disabled={pwSaving}>
+                                {pwSaving ? 'Updating...' : 'Update Password'}
+                            </button>
+                        </div>
+                    </form>
+                </Modal>
+            )}
         </div>
     );
 };

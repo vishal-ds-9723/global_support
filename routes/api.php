@@ -18,7 +18,10 @@ use App\Http\Controllers\Api\ClientDocumentCategoryController;
 use App\Http\Controllers\Api\ClientDocumentController;
 use App\Http\Controllers\Api\ClientDocumentUploadController;
 
+Route::post('/login/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:15,1');
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/client/forgot-password', [AuthController::class, 'clientForgotPassword'])->middleware('throttle:5,1');
+Route::post('/client/reset-password', [AuthController::class, 'clientResetPassword'])->middleware('throttle:10,1');
 Route::post('/participants', [ParticipantController::class, 'store']);
 Route::get('/companies', [ParticipantController::class, 'companies']); // Fallback if still using dropdown
 
@@ -33,6 +36,7 @@ Route::post('/forms/{slug}', [PublicFormController::class, 'submit'])->middlewar
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', [AuthController::class, 'me']);
+    Route::post('/change-password', [AuthController::class, 'changePassword']);
 
     // Document Management write endpoints
     Route::post('/documents', [DocumentController::class, 'store'])->middleware('permission:documents.create');
@@ -43,6 +47,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/clients', [ClientController::class, 'store'])->middleware('permission:clients.create');
     Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:clients.view');
     Route::put('/clients/{client}', [ClientController::class, 'update'])->middleware('permission:clients.edit');
+    Route::patch('/clients/{client}/toggle-status', [ClientController::class, 'toggleStatus'])->middleware('permission:clients.edit');
     Route::delete('/clients/{client}', [ClientController::class, 'destroy'])->middleware('permission:clients.delete');
 
     // Client Monthly Documents (Client & Admin)

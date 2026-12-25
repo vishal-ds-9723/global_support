@@ -13,6 +13,24 @@ export const formatBytes = (bytes) => {
     return `${bytes} B`;
 };
 
+export const parseFormattedSize = (label) => {
+    if (!label || typeof label !== 'string') return 0;
+    const m = label.trim().match(/^([\d.,]+)\s*(B|KB|MB|GB)$/i);
+    if (!m) return 0;
+    const num = parseFloat(m[1].replace(/,/g, ''));
+    if (!Number.isFinite(num)) return 0;
+    const unit = m[2].toUpperCase();
+    if (unit === 'GB') return Math.round(num * 1073741824);
+    if (unit === 'MB') return Math.round(num * 1048576);
+    if (unit === 'KB') return Math.round(num * 1024);
+    return Math.round(num);
+};
+
+export const sumDocSizes = (docs = []) => {
+    const totalBytes = docs.reduce((sum, d) => sum + parseFormattedSize(d?.file_size), 0);
+    return totalBytes > 0 ? formatBytes(totalBytes) : '0 B';
+};
+
 export const downloadOrPreviewClientDoc = async (doc, inline = false) => {
     try {
         const res = await axios.get(`/api/client-documents/${doc.id}/download`, {
@@ -785,6 +803,100 @@ const ActionIconButton = ({ label, icon, loading = false, danger = false, disabl
     );
 };
 
+const DocKindIcon = ({ kind }) => {
+    if (kind === 'excel') {
+        return (
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <rect x="2" y="2" width="16" height="16" rx="3" fill="#DCFCE7" stroke="#15803D" strokeWidth="1.4" />
+                <path d="M6.5 6.5L13.5 13.5M13.5 6.5L6.5 13.5" stroke="#15803D" strokeWidth="1.7" strokeLinecap="round" />
+            </svg>
+        );
+    }
+    if (kind === 'word') {
+        return (
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <rect x="2" y="2" width="16" height="16" rx="3" fill="#DBEAFE" stroke="#1D4ED8" strokeWidth="1.4" />
+                <path d="M5.5 7L7.3 13.2L10 8.2L12.7 13.2L14.5 7" stroke="#1D4ED8" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+        );
+    }
+    if (kind === 'pdf') {
+        return (
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <path d="M4 2.5C4 1.94772 4.44772 1.5 5 1.5H12.2L16.5 5.8V17.5C16.5 18.0523 16.0523 18.5 15.5 18.5H5C4.44772 18.5 4 18.0523 4 17.5V2.5Z" fill="#FEE2E2" stroke="#B91C1C" strokeWidth="1.4" />
+                <path d="M12 1.5V6H16.5" stroke="#B91C1C" strokeWidth="1.3" />
+                <text x="10.2" y="14.2" textAnchor="middle" fill="#B91C1C" fontSize="5.4" fontWeight="700" fontFamily="sans-serif">PDF</text>
+            </svg>
+        );
+    }
+    return <FileText size={15} style={{ flexShrink: 0 }} />;
+};
+
+export const getFileTypeMeta = (fileType, fileName) => {
+    const ext = (fileType || (fileName ? fileName.split('.').pop() : '') || '').toLowerCase().trim();
+    if (ext === 'xlsx' || ext === 'xls') {
+        return {
+            kind: 'excel',
+            label: `Excel (${ext.toUpperCase()})`,
+            color: '#15803d',
+            bg: '#f0fdf4',
+            border: '#bbf7d0',
+        };
+    }
+    if (ext === 'docx' || ext === 'doc') {
+        return {
+            kind: 'word',
+            label: `Word (${ext.toUpperCase()})`,
+            color: '#1d4ed8',
+            bg: '#eff6ff',
+            border: '#bfdbfe',
+        };
+    }
+    if (ext === 'pdf') {
+        return {
+            kind: 'pdf',
+            label: 'PDF',
+            color: '#b91c1c',
+            bg: '#fef2f2',
+            border: '#fecaca',
+        };
+    }
+    if (!ext) return null;
+    return {
+        kind: 'other',
+        label: ext.toUpperCase(),
+        color: '#475569',
+        bg: '#f8fafc',
+        border: '#cbd5e1',
+    };
+};
+
+export const FileTypeBadge = ({ fileType, fileName }) => {
+    const meta = getFileTypeMeta(fileType, fileName);
+    if (!meta) return <span style={{ color: '#94a3b8' }}>-</span>;
+
+    return (
+        <span
+            style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                border: `1px solid ${meta.border}`,
+                backgroundColor: meta.bg,
+                color: meta.color,
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+            }}
+        >
+            <DocKindIcon kind={meta.kind} />
+            <span>{meta.label}</span>
+        </span>
+    );
+};
+
 export const ClientDocumentsTable = ({
     documents,
     loading = false,
@@ -793,11 +905,12 @@ export const ClientDocumentsTable = ({
     canDelete = false,
     busyAction = null,
     newDocIds = null,
+    startIndex = 0,
     emptyMessage = 'No documents in this folder yet.',
     onFileAction,
     onDelete,
 }) => {
-    const colCount = 8 + (showClient ? 1 : 0) + (showUploader ? 1 : 0);
+    const colCount = 9 + (showClient ? 1 : 0) + (showUploader ? 1 : 0);
 
     return (
         <div style={{ overflowX: 'auto' }}>
@@ -809,10 +922,11 @@ export const ClientDocumentsTable = ({
                         {showClient && <th style={cleanTh}>Client</th>}
                         <th style={cleanTh}>Month</th>
                         <th style={cleanTh}>Category</th>
+                        <th style={cleanTh}>Notes</th>
                         <th style={cleanTh}>File Type</th>
                         <th style={cleanTh}>Size</th>
                         {showUploader && <th style={cleanTh}>Contact Person</th>}
-                        <th style={cleanTh}>Date</th>
+                        <th style={cleanTh}>Upload Date &amp; Time (IST)</th>
                         <th style={{ ...cleanTh, textAlign: 'right' }}>Actions</th>
                     </tr>
                 </thead>
@@ -832,7 +946,7 @@ export const ClientDocumentsTable = ({
                     ) : documents.map((doc, index) => (
                         <tr key={doc.id} className="clean-table-row">
                             <td style={{ ...cleanTd, whiteSpace: 'nowrap', color: '#64748b', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-                                {index + 1}
+                                {startIndex + index + 1}
                             </td>
                             <td style={cleanTd}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
@@ -846,7 +960,6 @@ export const ClientDocumentsTable = ({
                                                 </span>
                                             )}
                                         </div>
-                                        {doc.notes && <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>{doc.notes}</div>}
                                     </div>
                                 </div>
                             </td>
@@ -863,14 +976,11 @@ export const ClientDocumentsTable = ({
                                     {doc.category}
                                 </span>
                             </td>
+                            <td style={{ ...cleanTd, color: doc.notes ? '#334155' : '#94a3b8', maxWidth: '240px', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                                {doc.notes || '-'}
+                            </td>
                             <td style={{ ...cleanTd, whiteSpace: 'nowrap' }}>
-                                {doc.file_type ? (
-                                    <span style={{ display: 'inline-block', fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase', padding: '2px 8px', borderRadius: '5px', background: '#eff6ff', color: '#1d4ed8' }}>
-                                        {doc.file_type}
-                                    </span>
-                                ) : (
-                                    <span style={{ color: '#94a3b8' }}>-</span>
-                                )}
+                                <FileTypeBadge fileType={doc.file_type} fileName={doc.file_name} />
                             </td>
                             <td style={{ ...cleanTd, whiteSpace: 'nowrap', fontWeight: 500, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
                                 {doc.file_size || '-'}
@@ -880,8 +990,8 @@ export const ClientDocumentsTable = ({
                                     {doc.uploader?.name || '-'}
                                 </td>
                             )}
-                            <td style={{ ...cleanTd, whiteSpace: 'nowrap', color: '#64748b', fontSize: '0.82rem' }}>
-                                {formatIndianDate(doc.created_at)}
+                            <td style={{ ...cleanTd, whiteSpace: 'nowrap', color: '#475569', fontSize: '0.82rem' }}>
+                                {doc.created_at ? `${formatIndianDate(doc.created_at)} IST` : '-'}
                             </td>
                             <td style={{ ...cleanTd, textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.4rem' }}>
@@ -913,6 +1023,134 @@ export const ClientDocumentsTable = ({
                     ))}
                 </tbody>
             </table>
+        </div>
+    );
+};
+
+export const PaginationBar = ({
+    totalItems = 0,
+    currentPage = 1,
+    pageSize = 10,
+    onPageChange,
+    onPageSizeChange,
+    itemLabel = 'items',
+    pageSizeOptions = [10, 20, 50, 100],
+}) => {
+    if (totalItems <= 0) return null;
+
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const safePage = Math.min(Math.max(1, currentPage), totalPages);
+    const startItem = (safePage - 1) * pageSize + 1;
+    const endItem = Math.min(totalItems, safePage * pageSize);
+
+    const pages = [];
+    if (totalPages <= 7) {
+        for (let p = 1; p <= totalPages; p++) pages.push(p);
+    } else {
+        pages.push(1);
+        if (safePage > 3) pages.push('...');
+        const from = Math.max(2, safePage - 1);
+        const to = Math.min(totalPages - 1, safePage + 1);
+        for (let p = from; p <= to; p++) pages.push(p);
+        if (safePage < totalPages - 2) pages.push('...');
+        pages.push(totalPages);
+    }
+
+    const navBtnStyle = (disabled) => ({
+        padding: '0.38rem 0.72rem',
+        borderRadius: '6px',
+        border: '1px solid #cbd5e1',
+        backgroundColor: disabled ? '#f8fafc' : '#ffffff',
+        color: disabled ? '#94a3b8' : '#334155',
+        fontSize: '0.8rem',
+        fontWeight: 500,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+    });
+
+    return (
+        <div
+            style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.85rem',
+                flexWrap: 'wrap',
+                padding: '0.85rem 1.15rem',
+                borderTop: '1px solid #e2e8f0',
+                backgroundColor: '#ffffff',
+            }}
+        >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', fontSize: '0.82rem', color: '#475569' }}>
+                <span>
+                    Showing <strong style={{ color: '#0f172a' }}>{startItem}–{endItem}</strong> of <strong style={{ color: '#0f172a' }}>{totalItems}</strong> {itemLabel}
+                </span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: '#64748b' }}>
+                    <span>Per page</span>
+                    <select
+                        value={pageSize}
+                        onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                        aria-label="Rows per page"
+                        style={{
+                            padding: '0.3rem 0.5rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                            fontSize: '0.8rem',
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                        }}
+                    >
+                        {pageSizeOptions.map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                    </select>
+                </label>
+            </div>
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => onPageChange(safePage - 1)}
+                    style={navBtnStyle(safePage <= 1)}
+                >
+                    Previous
+                </button>
+                {pages.map((p, idx) => (
+                    p === '...' ? (
+                        <span key={`gap-${idx}`} style={{ padding: '0 0.35rem', color: '#94a3b8', fontSize: '0.82rem' }}>...</span>
+                    ) : (
+                        <button
+                            key={p}
+                            type="button"
+                            onClick={() => onPageChange(p)}
+                            style={{
+                                minWidth: '32px',
+                                height: '30px',
+                                padding: '0 0.5rem',
+                                borderRadius: '6px',
+                                border: p === safePage ? '1px solid #0f172a' : '1px solid #cbd5e1',
+                                backgroundColor: p === safePage ? '#0f172a' : '#ffffff',
+                                color: p === safePage ? '#ffffff' : '#334155',
+                                fontSize: '0.8rem',
+                                fontWeight: p === safePage ? 600 : 500,
+                                cursor: 'pointer',
+                            }}
+                        >
+                            {p}
+                        </button>
+                    )
+                ))}
+                <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => onPageChange(safePage + 1)}
+                    style={navBtnStyle(safePage >= totalPages)}
+                >
+                    Next
+                </button>
+            </div>
         </div>
     );
 };

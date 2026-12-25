@@ -7,6 +7,7 @@ import {
     DocumentPreviewModal,
     FilePickerField,
     ClientDocumentsTable,
+    PaginationBar,
     UploadErrorBanner,
     UploadProgressBox,
     RetryUploadButton,
@@ -30,6 +31,8 @@ const ClientDocuments = () => {
     const [selectedClientId, setSelectedClientId] = useState('');
     const [selectedMonth, setSelectedMonth] = useState('all'); // 'all' | 'YYYY-MM'
     const [search, setSearch] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
     const [loading, setLoading] = useState(true);
 
     const [uploadModal, setUploadModal] = useState(false);
@@ -117,6 +120,17 @@ const ClientDocuments = () => {
         ));
     }, [documents, selectedClientId, selectedMonth, search]);
 
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [selectedClientId, selectedMonth, search, pageSize]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredDocs.length / pageSize));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedDocs = useMemo(() => {
+        const start = (safePage - 1) * pageSize;
+        return filteredDocs.slice(start, start + pageSize);
+    }, [filteredDocs, safePage, pageSize]);
+
     const openUploadModal = () => {
         setUploadError(null);
         setUploadProgress(0);
@@ -166,7 +180,6 @@ const ClientDocuments = () => {
         setForm(f => ({
             ...f,
             file,
-            title: f.title || (file ? file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ') : ''),
         }));
 
         if (!file) return;
@@ -409,15 +422,30 @@ const ClientDocuments = () => {
                 </div>
 
                 <ClientDocumentsTable
-                    documents={filteredDocs}
+                    documents={paginatedDocs}
                     loading={loading}
                     showClient={!isClientAccount}
                     canDelete={Boolean(authUser?.is_super_admin)}
                     busyAction={busyAction}
+                    startIndex={(safePage - 1) * pageSize}
                     emptyMessage='No documents uploaded for the selected month yet. Click "Upload Document" to add one.'
                     onFileAction={handleFileAction}
                     onDelete={handleDelete}
                 />
+
+                {!loading && filteredDocs.length > 0 && (
+                    <PaginationBar
+                        totalItems={filteredDocs.length}
+                        currentPage={safePage}
+                        pageSize={pageSize}
+                        onPageChange={setCurrentPage}
+                        onPageSizeChange={(size) => {
+                            setPageSize(size);
+                            setCurrentPage(1);
+                        }}
+                        itemLabel="documents"
+                    />
+                )}
             </div>
 
             <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
@@ -445,30 +473,43 @@ const ClientDocuments = () => {
                         )}
                         <div>
                             <label style={labelStyle}>Month (Previous or Current Month) *</label>
-                            <select
-                                style={inputStyle}
-                                required
-                                disabled={uploading}
-                                value={form.month}
-                                onChange={(e) => setForm({ ...form, month: e.target.value })}
-                            >
-                                {activeMonths.map(m => (
-                                    <option key={m.month} value={m.month}>
-                                        {m.label} {m.is_current ? '(Current Month)' : '(Previous Month)'}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label style={labelStyle}>Document Title *</label>
-                            <input
-                                style={inputStyle}
-                                required
-                                disabled={uploading}
-                                placeholder="e.g. Salary Register December 2026"
-                                value={form.title}
-                                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                            />
+                            <div style={{ display: 'grid', gridTemplateColumns: activeMonths.length > 1 ? '1fr 1fr' : '1fr', gap: '0.65rem' }}>
+                                {activeMonths.map((m) => {
+                                    const checked = form.month === m.month;
+                                    return (
+                                        <label
+                                            key={m.month}
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '0.55rem',
+                                                padding: '0.65rem 0.8rem',
+                                                borderRadius: '8px',
+                                                border: checked ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
+                                                backgroundColor: checked ? '#eff6ff' : '#ffffff',
+                                                cursor: uploading ? 'not-allowed' : 'pointer',
+                                                fontSize: '0.86rem',
+                                                color: checked ? '#1e3a8a' : '#334155',
+                                                fontWeight: checked ? 600 : 500,
+                                            }}
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                disabled={uploading}
+                                                checked={checked}
+                                                onChange={() => setForm({ ...form, month: m.month })}
+                                                style={{ width: '16px', height: '16px', accentColor: '#1d4ed8', cursor: uploading ? 'not-allowed' : 'pointer' }}
+                                            />
+                                            <span>
+                                                {m.label}{' '}
+                                                <span style={{ fontSize: '0.76rem', color: checked ? '#1d4ed8' : '#64748b', fontWeight: 500 }}>
+                                                    ({m.is_current ? 'Current' : 'Previous'})
+                                                </span>
+                                            </span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
                         </div>
                         <div>
                             <label style={labelStyle}>Category *</label>
@@ -481,6 +522,18 @@ const ClientDocuments = () => {
                             >
                                 {categories.map(c => <option key={c} value={c}>{c}</option>)}
                             </select>
+                        </div>
+                        <div>
+                            <label style={labelStyle}>
+                                Document Title <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                            </label>
+                            <input
+                                style={inputStyle}
+                                disabled={uploading}
+                                placeholder="Optional — uses file name if left blank"
+                                value={form.title}
+                                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                            />
                         </div>
                         <div>
                             <label style={labelStyle}>File (PDF, Word, Excel) *</label>
